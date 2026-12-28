@@ -11,17 +11,33 @@ from cusift_metal import Sift, _pyramid
 from cusift_metal.sift import descriptor_bytes
 
 
-def extrema(vertex: Any, curves: Any, value: float) -> NDArray[Any]:
-    """The keypoints of an octave of 3 x 3 pixels whose DoG is a peak: the quadratic with that
-    vertex, relative to the middle pixel of the first level, those curvatures and that value."""
+def peak(vertex: Any, curves: Any, value: float) -> NDArray[Any]:
+    """The DoG around a pixel, (3, 3, 3): the quadratic with that vertex, relative to the middle,
+    those curvatures and that value."""
     offsets = np.stack(np.meshgrid(*[[-1, 0, 1]] * 3, indexing="ij")[::-1], axis=-1) - vertex
     hessian = -np.asarray(curves) if np.ndim(curves) == 2 else -np.diag(curves)
-    dog = value + 0.5 * np.einsum("...i,ij,...j->...", offsets, hessian, offsets)
-    levels = np.zeros((_pyramid.LEVELS, 3, 3), np.float32)
+    dog: NDArray[Any] = value + 0.5 * np.einsum("...i,ij,...j->...", offsets, hessian, offsets)
+    return dog
+
+
+def extrema(*peaks: NDArray[Any]) -> NDArray[Any]:
+    """The keypoints of an octave 3 pixels high whose first level has these peaks side by side."""
+    dog = np.concatenate(peaks, axis=2)
+    levels = np.zeros((_pyramid.LEVELS, *dog.shape[1:]), np.float32)
     levels[1:4] = np.cumsum(dog, axis=0)
     levels[4:] = levels[3]
-    sift, octaves = Sift(), np.array([(3, 3, 0)], _pyramid.OCTAVE)
+    sift, octaves = Sift(), np.array([(dog.shape[2], 3, 0)], _pyramid.OCTAVE)
     return sift._extrema(sift._gpu.upload(levels), octaves, 10)
+
+
+@needs_metal
+def test_keypoints_come_by_the_pixel_they_were_found_at_not_by_their_refined_position() -> None:
+    low, high = (peak((0, y, 0), (0.05, 0.05, 0.05), 0.2) for y in (0.3, -0.3))
+
+    found = extrema(low, high)
+
+    assert np.abs(found["x"] - [1, 4]).max() < 1e-4
+    assert np.abs(found["y"] - [1.3, 0.7]).max() < 1e-4
 
 
 @needs_metal
@@ -31,7 +47,7 @@ def test_a_quadratic_peak_is_refined_to_its_vertex() -> None:
         vertex, cross = rng.uniform(-0.3, 0.3, 3), rng.uniform(-0.01, 0.01, (3, 3))
         curves = np.diag(rng.uniform(0.05, 0.1, 3)) + np.triu(cross, 1) + np.triu(cross, 1).T
 
-        [keypoint] = extrema(vertex, curves, 0.1)
+        [keypoint] = extrema(peak(vertex, curves, 0.1))
 
         assert abs(keypoint["x"] - (1 + vertex[0])) < 1e-4
         assert abs(keypoint["y"] - (1 + vertex[1])) < 1e-4
@@ -50,7 +66,7 @@ def test_a_quadratic_peak_is_refined_to_its_vertex() -> None:
     ],
 )
 def test_the_thresholds(curves: tuple[float, ...], value: float, count: int) -> None:
-    assert len(extrema(np.zeros(3), curves, value)) == count
+    assert len(extrema(peak(np.zeros(3), curves, value))) == count
 
 
 def test_descriptors_are_clamped_at_a_fifth_and_stored_as_capped_bytes() -> None:

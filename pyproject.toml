@@ -1,6 +1,6 @@
 [project]
 name = "cusift-metal"
-version = "0.1.0"
+version = "0.1.1"
 description = "SIFT on the GPU of an Apple Silicon Mac, from Python, matched to VLFeat and Cusift"
 readme = "README.md"
 requires-python = ">=3.11"

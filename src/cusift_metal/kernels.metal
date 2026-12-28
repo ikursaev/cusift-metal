@@ -6,7 +6,8 @@ using namespace metal;
 // Octave layout: 6 Gaussian levels of w*h floats, one after another. The octaves lie one after
 // another too, each `offset` floats from the first.
 struct Octave { int w, h; ulong offset; };
-struct Kp { float x, y, sigma, ori; int level; };  // level: the octave's level + 8 * the octave
+// level: the octave's level + 8 * the octave; cell: the pixel it was found at, row * width + column
+struct Kp { float x, y, sigma, ori; int level, cell; };
 
 inline float px(device const uchar* p, int w, int x, int y) {
   return float(p[(ulong)y * w + x]) * (1.0f / 255.0f);
@@ -111,7 +112,7 @@ kernel void extrema(device const float* g [[buffer(0)]], device Kp* out [[buffer
         && all(at >= float3(0, 0, -1)) && all(at <= float3(w - 1, h - 1, 4)))) return;
   uint i = atomic_fetch_add_explicit(count, 1, memory_order_relaxed);
   if ((int)i >= cap) return;
-  out[i] = {at.x, at.y, limit.w * precise::exp2(at.z / 3.0f), 0.0f, s - 1 + 8 * c.w};
+  out[i] = {at.x, at.y, limit.w * precise::exp2(at.z / 3.0f), 0.0f, s - 1 + 8 * c.w, y * w + x};
 }
 
 inline float fast_sqrt(float x) {

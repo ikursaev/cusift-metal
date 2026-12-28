@@ -67,8 +67,8 @@ On 53 scientific figures it finds 98,157 keypoints and VLFeat 98,167; 98,150 of 
 - `contrast_threshold` is in OpenCV's units. VLFeat's and COLMAP's peak threshold is a third of it:
   0.04 here is 0.0133 there.
 - There is no limit on the number of keypoints.
-- Keypoints come by octave and level, then by row and column. An image always gives the same bytes on
-  the same machine.
+- Keypoints come by octave and level, then by the row and column of the pixel they were found
+  at, not of their refined position. An image always gives the same bytes on the same machine.
 - When Metal runs out of memory or gives up on an image, the call raises `SiftError`. The next image
   works.
 

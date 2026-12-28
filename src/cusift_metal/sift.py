@@ -11,8 +11,11 @@ from cusift_metal import _pyramid
 from cusift_metal._gpu import Gpu, GpuError, read
 
 _LAYERS = 3  # levels of an octave in which extrema are looked for
-# a keypoint as the kernels know it; `level` is the octave's level + 8 * the octave
-_KEYPOINT = np.dtype([(name, "<f4") for name in ("x", "y", "scale", "angle")] + [("level", "<i4")])
+# a keypoint as the kernels know it (`Kp` in kernels.metal)
+_KEYPOINT = np.dtype(
+    [(name, "<f4") for name in ("x", "y", "scale", "angle")]
+    + [(name, "<i4") for name in ("level", "cell")]
+)
 # exp(-x) sampled from 0 to 25, as VLFeat's fast_expn reads it
 _EXP_TABLE = np.exp(-np.arange(257) * (25.0 / 256)).astype(np.float32)
 
@@ -69,7 +72,8 @@ class Sift:
         return _points(keypoints), descriptor_bytes(sums)
 
     def _extrema(self, pyramid: Any, octaves: NDArray[Any], capacity: int) -> NDArray[Any]:
-        """The refined extrema that pass the thresholds, by octave, level, row and column."""
+        """The refined extrema that pass the thresholds, by octave, level and the pixel they
+        were found at."""
         found, count = self._gpu.buffer(capacity * _KEYPOINT.itemsize), self._gpu.buffer(4)
         with self._gpu.commands() as run:
             for i, (width, height, offset) in enumerate(octaves.tolist()):
@@ -81,7 +85,7 @@ class Sift:
             return self._extrema(pyramid, octaves, total)
         keypoints = read(found, _KEYPOINT, total)
         # the threads append in any order
-        return keypoints[np.lexsort((keypoints["x"], keypoints["y"], keypoints["level"]))]
+        return keypoints[np.lexsort((keypoints["cell"], keypoints["level"]))]
 
     def _sampled(
         self, kernel: str, pyramid: Any, octaves: NDArray[Any], keypoints: NDArray[Any], width: int
